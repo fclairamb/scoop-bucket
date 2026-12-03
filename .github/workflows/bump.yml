@@ -10,15 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Update the manifest to the latest solidping release
+      - name: Update the manifests to the latest solidping release
+        id: bump
         env:
           GH_TOKEN: ${{ github.token }}
+        run: python3 .github/bump.py
+      - name: Commit the bump
+        if: steps.bump.outputs.message != ''
+        env:
+          MESSAGE: ${{ steps.bump.outputs.message }}
         run: |
-          python3 .github/bump.py
-          if ! git diff --quiet; then
-            version="$(python3 -c 'import json;print(json.load(open("bucket/solidping.json"))["version"])')"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -am "solidping: update to $version"
-            git push
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "$MESSAGE"
+          git push
