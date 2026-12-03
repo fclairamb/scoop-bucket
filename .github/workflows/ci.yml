@@ -21,9 +21,45 @@ jobs:
           assert files, "no manifest found"
           for f in files:
               m = json.load(open(f))
-              for k in ("version", "description", "homepage", "license"):
+              for k in ("version", "description", "homepage", "license", "bin", "checkver", "autoupdate"):
                   assert k in m, f"{f}: missing {k}"
+              url = m["architecture"]["64bit"]["url"]
+              assert f"/v{m['version']}/" in url, f"{f}: url {url} does not match version {m['version']}"
               print("ok", f, m["version"])
           PY
       - name: Bump script compiles
         run: python3 -m py_compile .github/bump.py
+
+  install:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - manifest: solidping
+            exe: solidping.exe
+          - manifest: solidping-client
+            exe: sp.exe
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Scoop
+        run: |
+          iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
+          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install, run and uninstall
+        env:
+          MANIFEST: ${{ matrix.manifest }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          $version = (Get-Content "bucket\$env:MANIFEST.json" -Raw | ConvertFrom-Json).version
+          scoop install ".\bucket\$env:MANIFEST.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = & $env:EXE --version
+          Write-Host $out
+          if ("$out" -notmatch [regex]::Escape($version)) { throw "unexpected version output: $out" }
+          scoop uninstall $env:MANIFEST
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-Command $env:EXE -CommandType Application -ErrorAction SilentlyContinue) { throw "shim still present after uninstall" }
